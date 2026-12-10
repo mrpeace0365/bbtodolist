@@ -1,0 +1,1272 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#0f0e0c">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Gündem">
+<link rel="manifest" id="pwa-manifest">
+<link rel="apple-touch-icon" id="apple-icon">
+<title>Gündem</title>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
+<script>
+(function(){
+  const svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="110" fill="#0f0e0c"/><rect x="20" y="20" width="472" height="472" rx="95" fill="none" stroke="#d4a843" stroke-width="12"/><line x1="155" y1="165" x2="357" y2="165" stroke="#d4a843" stroke-width="28" stroke-linecap="round"/><line x1="155" y1="256" x2="357" y2="256" stroke="#d4a843" stroke-width="28" stroke-linecap="round"/><line x1="155" y1="347" x2="280" y2="347" stroke="#d4a843" stroke-width="28" stroke-linecap="round"/><polyline points="95,250 115,275 145,230" fill="none" stroke="#d4a843" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  const iconUrl='data:image/svg+xml;base64,'+btoa(unescape(encodeURIComponent(svg)));
+  const manifest={name:'Gündem — Görev & Not Defteri',short_name:'Gündem',description:'Görevler, notlar ve günlük rutinler',start_url:window.location.origin+window.location.pathname.replace(/index\.html$/,''),display:'standalone',background_color:'#0f0e0c',theme_color:'#0f0e0c',lang:'tr',icons:[{src:iconUrl,sizes:'512x512',type:'image/svg+xml',purpose:'any maskable'}]};
+  document.getElementById('pwa-manifest').href=URL.createObjectURL(new Blob([JSON.stringify(manifest)],{type:'application/json'}));
+  document.getElementById('apple-icon').href=iconUrl;
+  if('serviceWorker' in navigator){
+    // SW: sadece PWA kurulum desteği için — fetch müdahalesi yok (404 sorununu önler)
+    const sw=`
+self.addEventListener('install', e => { self.skipWaiting(); });
+self.addEventListener('activate', e => { self.clients.claim(); });
+// Fetch'e müdahale etmiyoruz — tüm istekler normal ağa gider
+`;
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register(
+        URL.createObjectURL(new Blob([sw], {type:'text/javascript'}))
+      ).catch(() => {});
+    });
+  }
+})();
+</script>
+<style>
+:root{--bg:#0f0e0c;--surf:#1a1915;--surf2:#232118;--bdr:#2e2c26;--acc:#d4a843;--acc2:#e8c06a;--tx:#f0ead8;--txd:#8a8372;--txm:#4a473e;--ok:#3a6b3a;--ok2:#7ec87e;--del:#6b2a2a;--del2:#e07070;--r:12px;}
+body.light{--bg:#f5f0e8;--surf:#fff;--surf2:#ede8dd;--bdr:#d8d0c0;--acc:#b8891f;--acc2:#c9991f;--tx:#1a1712;--txd:#6b6355;--txm:#a89e8e;--ok:#d4edda;--ok2:#276730;--del:#fde8e8;--del2:#b83232;}
+*{box-sizing:border-box;margin:0;padding:0;}
+body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--tx);min-height:100vh;padding:40px 20px;transition:background .3s,color .3s;background-image:radial-gradient(ellipse at 20% 0%,rgba(212,168,67,.07) 0%,transparent 60%),radial-gradient(ellipse at 80% 100%,rgba(212,168,67,.04) 0%,transparent 50%);}
+body.light{background-image:radial-gradient(ellipse at 20% 0%,rgba(184,137,31,.07) 0%,transparent 60%),radial-gradient(ellipse at 80% 100%,rgba(184,137,31,.05) 0%,transparent 50%);}
+@keyframes fadeIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes slideIn{from{opacity:0;transform:translateX(-8px)}to{opacity:1;transform:none}}
+@keyframes spin{to{transform:rotate(360deg)}}
+/* LOADING */
+#ov{position:fixed;inset:0;background:var(--bg);z-index:999;display:flex;flex-direction:column;align-items:center;justify-content:center;transition:opacity .4s;}
+#ov.off{opacity:0;pointer-events:none;}
+.spinner{width:40px;height:40px;border:3px solid var(--bdr);border-top-color:var(--acc);border-radius:50%;animation:spin .8s linear infinite;margin-bottom:16px;}
+.ov-txt{color:var(--txd);font-size:.9rem;}
+/* SYNC */
+#sync{position:fixed;bottom:20px;right:20px;background:var(--surf);border:1px solid var(--bdr);color:var(--txd);font-size:.75rem;padding:6px 14px;border-radius:20px;opacity:0;transition:opacity .3s;pointer-events:none;z-index:200;}
+#sync.on{opacity:1;}#sync.err{color:var(--del2);border-color:var(--del);}
+/* AUTH */
+#auth-screen{position:fixed;inset:0;background:var(--bg);z-index:800;display:flex;align-items:center;justify-content:center;padding:20px;background-image:radial-gradient(ellipse at 20% 0%,rgba(212,168,67,.08) 0%,transparent 60%);}
+#auth-screen.off{display:none;}
+.auth-box{background:var(--surf);border:1px solid var(--bdr);border-radius:20px;padding:40px;width:100%;max-width:400px;box-shadow:0 24px 64px rgba(0,0,0,.5);}
+.auth-logo{font-family:'Playfair Display',serif;font-size:2.2rem;font-weight:700;color:var(--acc);text-align:center;}
+.auth-rule{width:40px;height:2px;background:linear-gradient(90deg,transparent,var(--acc),transparent);margin:10px auto 28px;}
+.auth-tabs{display:flex;gap:4px;background:var(--surf2);border-radius:10px;padding:4px;margin-bottom:22px;}
+.auth-tab{flex:1;background:none;border:none;color:var(--txd);font-family:'DM Sans',sans-serif;font-size:.85rem;font-weight:500;padding:10px;border-radius:7px;cursor:pointer;transition:all .2s;}
+.auth-tab.on{background:var(--acc);color:#0f0e0c;font-weight:700;}
+.auth-msg{border-radius:8px;padding:10px 14px;font-size:.82rem;margin-bottom:14px;display:none;}
+.auth-msg.on{display:block;}
+.auth-msg.err{background:var(--del);color:var(--del2);border:1px solid var(--del2);}
+.auth-msg.ok{background:var(--ok);color:var(--ok2);border:1px solid var(--ok2);}
+.auth-lbl{display:block;font-size:.75rem;color:var(--txd);margin-bottom:6px;letter-spacing:.3px;text-transform:uppercase;}
+.auth-inp{width:100%;background:var(--surf2);border:1px solid var(--bdr);color:var(--tx);font-family:'DM Sans',sans-serif;font-size:.95rem;padding:13px 16px;border-radius:var(--r);outline:none;transition:border-color .2s;margin-bottom:14px;}
+.auth-inp::placeholder{color:var(--txm);}
+.auth-inp:focus{border-color:var(--acc);}
+.auth-submit{width:100%;background:var(--acc);border:none;color:#0f0e0c;font-family:'DM Sans',sans-serif;font-size:.95rem;font-weight:700;padding:15px;border-radius:var(--r);cursor:pointer;transition:background .2s,transform .1s;letter-spacing:.3px;}
+.auth-submit:hover{background:var(--acc2);}
+.auth-submit:active{transform:scale(.98);}
+.auth-submit:disabled{opacity:.6;cursor:not-allowed;}
+.auth-link{text-align:center;margin-top:14px;}
+.auth-link button{background:none;border:none;color:var(--txm);font-family:'DM Sans',sans-serif;font-size:.8rem;cursor:pointer;text-decoration:underline;transition:color .2s;}
+.auth-link button:hover{color:var(--acc);}
+/* MAIN */
+.app{max-width:860px;margin:0 auto;}
+header{text-align:center;margin-bottom:44px;position:relative;}
+.h-left{position:absolute;top:0;left:0;}
+.icon-btn{background:var(--surf);border:1px solid var(--bdr);color:var(--txd);font-size:1.05rem;width:40px;height:40px;border-radius:50%;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;transition:all .25s;}
+.icon-btn:hover{border-color:var(--acc);color:var(--acc);}
+#settings-btn:hover{transform:rotate(45deg);}
+#theme-btn{position:absolute;top:0;right:0;}
+#theme-btn:hover{transform:rotate(20deg);}
+header h1{font-family:'Playfair Display',serif;font-size:2.8rem;font-weight:700;color:var(--acc);letter-spacing:-.5px;line-height:1.1;border-radius:6px;transition:background .15s;cursor:default;}
+header h1:hover,header p:hover{background:rgba(212,168,67,.08);}
+header p{color:var(--txd);font-size:.9rem;margin-top:8px;border-radius:6px;transition:background .15s;cursor:default;}
+[contenteditable=true]{outline:none;border-bottom:2px solid var(--acc);background:rgba(212,168,67,.06)!important;padding:2px 8px;cursor:text;}
+.divider{width:60px;height:2px;background:linear-gradient(90deg,transparent,var(--acc),transparent);margin:14px auto 10px;}
+.user-pill{display:inline-flex;align-items:center;gap:6px;background:var(--surf2);border:1px solid var(--bdr);color:var(--txd);font-size:.75rem;padding:4px 12px;border-radius:20px;margin-top:4px;}
+.user-pill b{color:var(--acc);font-weight:600;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+/* TABS */
+.tabs{display:flex;gap:4px;background:var(--surf);border:1px solid var(--bdr);border-radius:var(--r);padding:6px;margin-bottom:28px;}
+.tab{flex:1;background:none;border:none;color:var(--txd);font-family:'DM Sans',sans-serif;font-size:.9rem;font-weight:500;padding:12px;border-radius:8px;cursor:pointer;transition:all .2s;letter-spacing:.3px;}
+.tab.on{background:var(--acc);color:#0f0e0c;font-weight:700;}
+.tab:not(.on):hover{background:var(--surf2);color:var(--tx);}
+.panel{display:none;animation:fadeIn .25s ease;}
+.panel.on{display:block;}
+/* SHARED */
+.row{display:flex;gap:10px;margin-bottom:14px;}
+.txt-inp{flex:1;background:var(--surf);border:1px solid var(--bdr);color:var(--tx);font-family:'DM Sans',sans-serif;font-size:.95rem;padding:13px 18px;border-radius:var(--r);outline:none;transition:border-color .2s;}
+.txt-inp::placeholder{color:var(--txm);}
+.txt-inp:focus{border-color:var(--acc);}
+.btn-plus{background:var(--acc);border:none;color:#0f0e0c;font-size:1.4rem;font-weight:700;width:52px;border-radius:var(--r);cursor:pointer;transition:background .2s,transform .1s;flex-shrink:0;}
+.btn-plus:hover{background:var(--acc2);}
+.btn-plus:active{transform:scale(.95);}
+.btn-x{background:none;border:none;color:var(--txm);cursor:pointer;font-size:1rem;padding:2px 5px;border-radius:4px;transition:color .2s,background .2s;}
+.btn-x:hover{color:var(--del2);background:var(--del);}
+.ck{width:22px;height:22px;border-radius:50%;border:2px solid var(--txm);background:none;cursor:pointer;flex-shrink:0;display:flex;align-items:center;justify-content:center;transition:all .2s;color:transparent;font-size:12px;}
+.ck:hover{border-color:var(--acc);}
+.ck.done{background:var(--ok);border-color:var(--ok);color:var(--ok2);}
+.empty{text-align:center;padding:48px 20px;color:var(--txm);}
+.empty .ico{font-size:2.5rem;margin-bottom:12px;}
+.empty p{font-size:.9rem;}
+/* TODOS */
+.todo-meta-row{display:flex;align-items:center;gap:8px;margin-bottom:18px;flex-wrap:wrap;}
+.pri-btns{display:flex;gap:4px;}
+.pbtn{background:none;border:1px solid var(--bdr);color:var(--txd);font-family:'DM Sans',sans-serif;font-size:.75rem;font-weight:500;padding:6px 12px;border-radius:20px;cursor:pointer;transition:all .2s;display:flex;align-items:center;gap:4px;}
+.pbtn:hover{border-color:var(--txd);}
+.pbtn.p-high.on{background:#6b2a2a;border-color:#e07070;color:#e07070;}
+.pbtn.p-med.on{background:#4a3a10;border-color:#d4a843;color:#d4a843;}
+.pbtn.p-low.on{background:#1a3a1a;border-color:#7ec87e;color:#7ec87e;}
+.date-inp{background:var(--surf);border:1px solid var(--bdr);color:var(--txd);font-family:'DM Sans',sans-serif;font-size:.8rem;padding:6px 12px;border-radius:20px;outline:none;transition:border-color .2s;cursor:pointer;}
+.date-inp:focus{border-color:var(--acc);}
+body.light .date-inp{color-scheme:light;}
+body:not(.light) .date-inp{color-scheme:dark;}
+.filter-row{display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap;}
+.fbtn{background:none;border:1px solid var(--bdr);color:var(--txd);font-family:'DM Sans',sans-serif;font-size:.78rem;font-weight:500;padding:6px 14px;border-radius:20px;cursor:pointer;transition:all .2s;letter-spacing:.4px;text-transform:uppercase;}
+.fbtn.on,.fbtn:hover{border-color:var(--acc);color:var(--acc);}
+.stats{font-size:.8rem;color:var(--txd);margin-left:auto;align-self:center;}
+.todo-list{list-style:none;display:flex;flex-direction:column;gap:8px;}
+.todo-item{display:flex;align-items:center;gap:12px;background:var(--surf);border:1px solid var(--bdr);border-radius:var(--r);padding:13px 16px;transition:border-color .2s;animation:slideIn .2s ease;}
+.todo-item:hover{border-color:var(--txm);}
+.todo-item.done{opacity:.55;}
+.todo-item.done .todo-tx{text-decoration:line-through;color:var(--txd);}
+.todo-item.overdue{border-color:#6b2a2a;background:rgba(107,42,42,.12);}
+.todo-item.overdue .todo-dl{color:var(--del2);}
+.pri-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;}
+.pri-dot.high{background:#e07070;}
+.pri-dot.medium{background:#d4a843;}
+.pri-dot.low{background:#7ec87e;}
+.todo-tx{flex:1;font-size:.95rem;line-height:1.4;}
+.todo-dl{font-size:.72rem;color:var(--txm);white-space:nowrap;flex-shrink:0;}
+.todo-dt{font-size:.7rem;color:var(--txm);white-space:nowrap;flex-shrink:0;}
+.btn-clear{background:none;border:1px solid var(--bdr);color:var(--txd);font-family:'DM Sans',sans-serif;font-size:.8rem;padding:8px 16px;border-radius:8px;cursor:pointer;margin-top:14px;transition:all .2s;display:block;margin-left:auto;}
+.btn-clear:hover{border-color:var(--del2);color:var(--del2);}
+/* NOTES */
+.notes-tb{display:flex;gap:10px;margin-bottom:16px;align-items:center;}
+.btn-note{background:var(--acc);border:none;color:#0f0e0c;font-family:'DM Sans',sans-serif;font-size:.85rem;font-weight:700;padding:12px 20px;border-radius:var(--r);cursor:pointer;white-space:nowrap;transition:background .2s;}
+.btn-note:hover{background:var(--acc2);}
+.notes-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;}
+.note-card{background:var(--surf);border:1px solid var(--bdr);border-left:4px solid transparent;border-radius:var(--r);padding:18px;display:flex;flex-direction:column;gap:10px;animation:slideIn .2s ease;transition:border-color .2s;}
+.note-card:hover{border-color:var(--txm);}
+.note-ttl{font-family:'Playfair Display',serif;font-size:1rem;font-weight:700;color:var(--acc);line-height:1.3;word-break:break-word;}
+.note-ttl:focus{outline:none;border-bottom:1px solid var(--acc);}
+.note-body{font-size:.88rem;color:var(--txd);line-height:1.6;flex:1;min-height:60px;word-break:break-word;white-space:pre-wrap;outline:none;border-bottom:1px solid transparent;transition:border-color .2s;}
+.note-body:focus{border-bottom-color:var(--bdr);color:var(--tx);}
+.note-colors{display:flex;gap:5px;align-items:center;padding-top:4px;}
+.note-colors span{font-size:.7rem;color:var(--txm);}
+.color-dot{width:16px;height:16px;border-radius:50%;cursor:pointer;border:2px solid transparent;transition:transform .15s,border-color .15s;flex-shrink:0;}
+.color-dot:hover{transform:scale(1.2);}
+.color-dot.on{border-color:var(--tx);}
+.color-dot.none{background:var(--surf2);border:2px solid var(--bdr);}
+.note-foot{display:flex;justify-content:space-between;align-items:center;margin-top:2px;}
+.note-dt{font-size:.72rem;color:var(--txm);}
+.note-acts{display:flex;gap:4px;}
+.btn-save{background:var(--ok);border:none;color:var(--ok2);font-family:'DM Sans',sans-serif;font-size:.75rem;font-weight:600;padding:4px 10px;border-radius:6px;cursor:pointer;transition:opacity .2s;}
+.btn-save:hover{opacity:.8;}
+.btn-ndel{background:none;border:none;color:var(--txm);cursor:pointer;font-size:.95rem;padding:2px 6px;border-radius:4px;transition:color .2s,background .2s;}
+.btn-ndel:hover{color:var(--del2);background:var(--del);}
+/* ROUTINES */
+.rout-hdr{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px;flex-wrap:wrap;gap:10px;}
+.rout-date{font-size:.85rem;color:var(--txd);}
+.rout-date b{color:var(--acc);}
+.btn-mgr{background:none;border:1px solid var(--bdr);color:var(--txd);font-family:'DM Sans',sans-serif;font-size:.8rem;padding:6px 14px;border-radius:20px;cursor:pointer;transition:all .2s;}
+.btn-mgr.on,.btn-mgr:hover{border-color:var(--acc);color:var(--acc);}
+.prog-box{background:var(--surf);border:1px solid var(--bdr);border-radius:var(--r);padding:16px 20px;margin-bottom:18px;}
+.prog-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;}
+.prog-lbl{font-size:.85rem;color:var(--txd);}
+.prog-cnt{font-size:.85rem;font-weight:700;color:var(--acc);}
+.prog-track{height:8px;background:var(--surf2);border-radius:99px;overflow:hidden;}
+.prog-fill{height:100%;background:linear-gradient(90deg,var(--acc),var(--acc2));border-radius:99px;transition:width .5s cubic-bezier(.4,0,.2,1);}
+.prog-fill.full{background:linear-gradient(90deg,#3a9b3a,#7ec87e);}
+.prog-msg{font-size:.78rem;color:var(--txm);margin-top:8px;text-align:right;}
+.rout-list{list-style:none;display:flex;flex-direction:column;gap:8px;}
+.rout-item{display:flex;align-items:center;gap:14px;background:var(--surf);border:1px solid var(--bdr);border-radius:var(--r);padding:14px 16px;transition:all .2s;animation:slideIn .2s ease;}
+.rout-item:hover{border-color:var(--txm);}
+.rout-item.done{opacity:.5;border-color:transparent;}
+.rout-item.done .rout-tx{text-decoration:line-through;color:var(--txd);}
+.rout-tx{flex:1;font-size:.95rem;line-height:1.4;}
+.streak{display:flex;align-items:center;gap:4px;font-size:.8rem;font-weight:600;color:var(--acc);background:rgba(212,168,67,.1);border:1px solid rgba(212,168,67,.2);padding:3px 9px;border-radius:20px;flex-shrink:0;white-space:nowrap;}
+.streak.zero{color:var(--txm);background:none;border-color:var(--bdr);}
+/* ADMIN */
+.admin-bar{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:20px;flex-wrap:wrap;gap:12px;}
+.admin-ttl{font-family:'Playfair Display',serif;font-size:1.1rem;color:var(--acc);}
+.admin-sub{font-size:.8rem;color:var(--txm);margin-top:3px;}
+.admin-controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
+.admin-search{background:var(--surf);border:1px solid var(--bdr);color:var(--tx);font-family:'DM Sans',sans-serif;font-size:.85rem;padding:9px 14px;border-radius:8px;outline:none;transition:border-color .2s;width:200px;}
+.admin-search:focus{border-color:var(--acc);}
+.admin-search::placeholder{color:var(--txm);}
+.btn-refresh{background:none;border:1px solid var(--bdr);color:var(--txd);font-family:'DM Sans',sans-serif;font-size:.8rem;padding:8px 14px;border-radius:8px;cursor:pointer;transition:all .2s;}
+.btn-refresh:hover{border-color:var(--acc);color:var(--acc);}
+.stat-row{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px;margin-bottom:22px;}
+.astat{background:var(--surf);border:1px solid var(--bdr);border-radius:var(--r);padding:16px 18px;}
+.astat .num{font-family:'Playfair Display',serif;font-size:2rem;font-weight:700;color:var(--acc);line-height:1;}
+.astat .lbl{font-size:.75rem;color:var(--txm);margin-top:5px;}
+.user-table{display:flex;flex-direction:column;gap:8px;}
+.urow{display:flex;align-items:flex-start;gap:14px;background:var(--surf);border:1px solid var(--bdr);border-radius:var(--r);padding:14px 16px;animation:slideIn .2s ease;transition:border-color .2s;}
+.urow:hover{border-color:var(--txm);}
+.urow.is-admin{border-color:rgba(212,168,67,.5);background:rgba(212,168,67,.03);}
+.urow.is-banned{border-color:var(--del);background:rgba(107,42,42,.08);opacity:.7;}
+.uav{width:38px;height:38px;border-radius:50%;background:var(--acc);color:#0f0e0c;font-family:'Playfair Display',serif;font-size:1rem;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:2px;}
+.uav.is-admin{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--acc);}
+.uav.is-banned{background:var(--del);color:var(--del2);}
+.udet{flex:1;min-width:0;}
+.udet strong{display:flex;align-items:center;gap:6px;font-size:.9rem;color:var(--tx);flex-wrap:wrap;}
+.uemail{font-size:.78rem;color:var(--txm);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.ujoin{font-size:.72rem;color:var(--txm);margin-top:1px;}
+.uip{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px;align-items:center;}
+.ip-badge{font-size:.72rem;background:var(--surf2);border:1px solid var(--bdr);color:var(--txd);padding:2px 8px;border-radius:6px;font-family:monospace;white-space:nowrap;}
+.org-badge{font-size:.7rem;color:var(--txm);background:var(--surf2);border:1px solid var(--bdr);padding:2px 8px;border-radius:6px;white-space:nowrap;max-width:200px;overflow:hidden;text-overflow:ellipsis;}
+.ugeo{margin-top:3px;}
+.geo-link{font-size:.75rem;color:var(--acc);text-decoration:none;transition:opacity .2s;}
+.geo-link:hover{opacity:.75;text-decoration:underline;}
+.geo-txt{font-size:.75rem;color:var(--txm);}
+.crown{font-size:.68rem;background:var(--acc);color:#0f0e0c;padding:1px 7px;border-radius:10px;font-weight:700;letter-spacing:.3px;white-space:nowrap;}
+.banned-badge{font-size:.68rem;background:var(--del);color:var(--del2);border:1px solid var(--del2);padding:1px 7px;border-radius:10px;font-weight:700;white-space:nowrap;}
+.utime{text-align:right;flex-shrink:0;min-width:120px;}
+.utime .lbl{font-size:.7rem;color:var(--txm);}
+.utime .val{font-size:.72rem;color:var(--txd);margin-top:2px;}
+.badge{display:inline-block;font-size:.68rem;padding:2px 8px;border-radius:20px;margin-top:5px;}
+.badge-ok{background:var(--ok);color:var(--ok2);}
+.badge-new{background:rgba(212,168,67,.15);color:var(--acc);}
+.badge-old{background:var(--surf2);color:var(--txm);}
+.uactions{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;}
+.abtn{background:none;border:1px solid var(--bdr);color:var(--txd);font-family:'DM Sans',sans-serif;font-size:.75rem;padding:4px 10px;border-radius:6px;cursor:pointer;transition:all .2s;}
+.abtn.ban{border-color:var(--del2);color:var(--del2);}
+.abtn.ban:hover{background:var(--del);}
+.abtn.unban{border-color:var(--ok2);color:var(--ok2);}
+.abtn.unban:hover{background:var(--ok);}
+/* MODAL */
+.modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:600;padding:20px;animation:fadeIn .2s ease;}
+.modal-bg.off{display:none;}
+.modal{background:var(--surf);border:1px solid var(--bdr);border-radius:16px;padding:32px;max-width:500px;width:100%;box-shadow:0 24px 64px rgba(0,0,0,.5);animation:fadeIn .25s ease;max-height:90vh;overflow-y:auto;}
+.modal h2{font-family:'Playfair Display',serif;font-size:1.4rem;color:var(--acc);margin-bottom:6px;}
+.modal-sub{font-size:.82rem;color:var(--txm);margin-bottom:24px;}
+.modal-close{float:right;background:none;border:none;color:var(--txm);font-size:1.2rem;cursor:pointer;padding:2px 6px;border-radius:4px;transition:color .2s;}
+.modal-close:hover{color:var(--tx);}
+.modal-hr{height:1px;background:var(--bdr);margin:20px 0;}
+.ucard{display:flex;align-items:center;gap:12px;background:var(--surf2);border:1px solid var(--bdr);border-radius:var(--r);padding:16px 18px;margin-bottom:16px;}
+.ucard-av{width:42px;height:42px;border-radius:50%;background:var(--acc);color:#0f0e0c;font-family:'Playfair Display',serif;font-size:1.1rem;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0;}
+.ucard-info{flex:1;min-width:0;}
+.ucard-info strong{display:block;font-size:.9rem;color:var(--tx);}
+.ucard-info span{font-size:.75rem;color:var(--txm);}
+.srow{display:flex;align-items:flex-start;gap:16px;background:var(--surf2);border:1px solid var(--bdr);border-radius:var(--r);padding:18px;margin-bottom:12px;}
+.sico{font-size:1.6rem;flex-shrink:0;margin-top:2px;}
+.sinfo{flex:1;}
+.sinfo strong{display:block;font-size:.95rem;color:var(--tx);margin-bottom:4px;}
+.sinfo p{font-size:.8rem;color:var(--txd);line-height:1.5;}
+.sbtn{background:var(--acc);border:none;color:#0f0e0c;font-family:'DM Sans',sans-serif;font-size:.82rem;font-weight:700;padding:8px 16px;border-radius:8px;cursor:pointer;transition:all .2s;white-space:nowrap;margin-top:10px;display:inline-block;}
+.sbtn:hover{background:var(--acc2);}
+.sbtn.sec{background:none;border:1px solid var(--bdr);color:var(--txd);}
+.sbtn.sec:hover{border-color:var(--acc);color:var(--acc);background:none;}
+.sbtn.danger{background:var(--del);color:var(--del2);border:1px solid var(--del2);}
+.sbtn.danger:hover{opacity:.85;}
+.sbtn.ok{background:var(--ok);color:var(--ok2);border:none;}
+.sbtn.ok:hover{opacity:.85;}
+.steps{background:var(--bg);border:1px solid var(--bdr);border-radius:8px;padding:14px 16px;margin-top:10px;font-size:.8rem;color:var(--txd);line-height:1.9;display:none;}
+.steps.on{display:block;}
+.steps code{background:var(--surf2);color:var(--acc);padding:2px 6px;border-radius:4px;font-family:monospace;font-size:.78rem;}
+#pwa-st{margin-top:8px;font-size:.78rem;color:var(--txm);}
+/* settings form fields */
+.s-field{margin-top:10px;}
+.s-field label{display:block;font-size:.75rem;color:var(--txm);margin-bottom:5px;text-transform:uppercase;letter-spacing:.3px;}
+.s-inp{width:100%;background:var(--bg);border:1px solid var(--bdr);color:var(--tx);font-family:'DM Sans',sans-serif;font-size:.88rem;padding:10px 14px;border-radius:8px;outline:none;transition:border-color .2s;margin-bottom:8px;}
+.s-inp:focus{border-color:var(--acc);}
+.s-msg{font-size:.78rem;padding:6px 10px;border-radius:6px;margin-top:6px;display:none;}
+.s-msg.on{display:block;}
+.s-msg.err{background:var(--del);color:var(--del2);}
+.s-msg.ok{background:var(--ok);color:var(--ok2);}
+
+/* REMINDERS */
+.notif-bar{background:rgba(212,168,67,.12);border:1px solid rgba(212,168,67,.3);border-radius:var(--r);padding:12px 16px;margin-bottom:16px;display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:.82rem;color:var(--txd);}
+.notif-bar b{color:var(--acc);}
+.notif-bar button{background:var(--acc);border:none;color:#0f0e0c;font-family:'DM Sans',sans-serif;font-size:.78rem;font-weight:700;padding:6px 14px;border-radius:8px;cursor:pointer;white-space:nowrap;}
+.notif-bar.off{display:none;}
+.rem-inp{background:var(--surf);border:1px solid var(--bdr);color:var(--txd);font-family:'DM Sans',sans-serif;font-size:.8rem;padding:6px 12px;border-radius:20px;outline:none;transition:border-color .2s;cursor:pointer;}
+.rem-inp:focus{border-color:var(--acc);}
+body:not(.light) .rem-inp{color-scheme:dark;}
+body.light .rem-inp{color-scheme:light;}
+.rem-badge{display:inline-flex;align-items:center;gap:3px;font-size:.7rem;color:var(--acc);background:rgba(212,168,67,.1);border:1px solid rgba(212,168,67,.2);padding:2px 7px;border-radius:20px;white-space:nowrap;flex-shrink:0;}
+.rem-badge.fired{color:var(--ok2);background:rgba(58,107,58,.15);border-color:rgba(58,107,58,.3);}
+.rout-rem{display:flex;align-items:center;gap:8px;margin-top:6px;}
+.rout-rem label{font-size:.75rem;color:var(--txm);}
+
+/* CLOCK */
+.clock-modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;z-index:700;padding:20px;animation:fadeIn .2s ease;}
+.clock-modal-bg.off{display:none;}
+.clock-box{background:var(--surf);border:1px solid var(--bdr);border-radius:20px;padding:32px;max-width:380px;width:100%;box-shadow:0 24px 64px rgba(0,0,0,.5);text-align:center;}
+.clock-time{font-family:'Playfair Display',serif;font-size:3.5rem;font-weight:700;color:var(--acc);letter-spacing:2px;line-height:1;margin:12px 0;}
+.clock-date{font-size:.85rem;color:var(--txd);margin-bottom:24px;}
+.clock-divider{height:1px;background:var(--bdr);margin:20px 0;}
+.clock-label{font-size:.78rem;color:var(--txm);text-transform:uppercase;letter-spacing:.4px;margin-bottom:10px;text-align:left;}
+.clock-toggle-row{display:flex;align-items:center;justify-content:space-between;background:var(--surf2);border:1px solid var(--bdr);border-radius:var(--r);padding:14px 16px;margin-bottom:12px;}
+.clock-toggle-row span{font-size:.9rem;color:var(--tx);}
+.toggle-sw{position:relative;width:44px;height:24px;flex-shrink:0;}
+.toggle-sw input{opacity:0;width:0;height:0;}
+.toggle-track{position:absolute;inset:0;background:var(--surf2);border:1px solid var(--bdr);border-radius:99px;cursor:pointer;transition:background .2s;}
+.toggle-track:before{content:'';position:absolute;width:18px;height:18px;left:2px;top:2px;background:var(--txm);border-radius:50%;transition:.2s;}
+.toggle-sw input:checked+.toggle-track{background:var(--acc);border-color:var(--acc);}
+.toggle-sw input:checked+.toggle-track:before{transform:translateX(20px);background:#0f0e0c;}
+.interval-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:16px;}
+.ibtn{background:none;border:1px solid var(--bdr);color:var(--txd);font-family:'DM Sans',sans-serif;font-size:.8rem;padding:8px 4px;border-radius:8px;cursor:pointer;transition:all .2s;}
+.ibtn.on{background:var(--acc);border-color:var(--acc);color:#0f0e0c;font-weight:700;}
+.ibtn:not(.on):hover{border-color:var(--acc);color:var(--acc);}
+.clock-actions{display:flex;gap:8px;margin-top:4px;}
+.cbtn{flex:1;border:none;font-family:'DM Sans',sans-serif;font-size:.85rem;font-weight:600;padding:11px;border-radius:var(--r);cursor:pointer;transition:all .2s;}
+.cbtn.speak{background:var(--acc);color:#0f0e0c;}
+.cbtn.speak:hover{background:var(--acc2);}
+.cbtn.close{background:var(--surf2);color:var(--txd);border:1px solid var(--bdr);}
+.cbtn.close:hover{border-color:var(--acc);color:var(--acc);}
+.clock-status{font-size:.75rem;color:var(--txm);margin-top:12px;min-height:18px;}
+.clock-status.active{color:var(--ok2);}
+#clock-hdr{font-family:'Playfair Display',serif;font-size:1rem;font-weight:700;color:var(--acc);cursor:pointer;padding:4px 8px;border-radius:6px;transition:background .15s;letter-spacing:.5px;}
+#clock-hdr:hover{background:rgba(212,168,67,.1);}
+</style>
+</head>
+<body>
+
+<!-- CLOCK MODAL -->
+<div class="clock-modal-bg off" id="clock-modal-bg" onclick="if(event.target===this)closeClock()">
+  <div class="clock-box">
+    <div style="font-size:.8rem;color:var(--txm);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px;">Şu an</div>
+    <div class="clock-time" id="clock-big">00:00:00</div>
+    <div class="clock-date" id="clock-date-big"></div>
+
+    <div class="clock-divider"></div>
+
+    <!-- Açma/kapama -->
+    <div class="clock-toggle-row">
+      <span>🔔 Sesli saat bildirimi</span>
+      <label class="toggle-sw">
+        <input type="checkbox" id="clock-enabled" onchange="saveClockSettings()">
+        <div class="toggle-track"></div>
+      </label>
+    </div>
+
+    <!-- Başlangıç / bitiş saati -->
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px;">
+      <div>
+        <div class="clock-label">Başlangıç saati</div>
+        <input class="rem-inp" type="time" id="clock-start" value="08:00"
+          onchange="saveClockSettings()" style="width:100%;border-radius:8px;padding:8px 12px;font-size:.9rem;">
+      </div>
+      <div>
+        <div class="clock-label">Bitiş saati</div>
+        <input class="rem-inp" type="time" id="clock-end" value="22:00"
+          onchange="saveClockSettings()" style="width:100%;border-radius:8px;padding:8px 12px;font-size:.9rem;">
+      </div>
+    </div>
+
+    <!-- Aralık seçimi -->
+    <div class="clock-label">Bildirim sıklığı</div>
+    <div class="interval-grid">
+      <button class="ibtn" onclick="setInterval2(15,this)">15 dk</button>
+      <button class="ibtn on" onclick="setInterval2(30,this)">30 dk</button>
+      <button class="ibtn" onclick="setInterval2(60,this)">1 saat</button>
+      <button class="ibtn" onclick="setInterval2(120,this)">2 saat</button>
+    </div>
+
+    <div class="clock-actions">
+      <button class="cbtn speak" onclick="speakTime(true)">🔊 Şimdi Söyle</button>
+      <button class="cbtn close" onclick="closeClock()">Kapat</button>
+    </div>
+    <div class="clock-status" id="clock-status"></div>
+  </div>
+</div>
+
+<div id="ov"><div class="spinner"></div><div class="ov-txt">Yükleniyor...</div></div>
+<div id="sync">✓ Kaydedildi</div>
+
+<!-- AUTH -->
+<div id="auth-screen" class="off">
+  <div class="auth-box">
+    <div class="auth-logo">Gündem</div>
+    <div class="auth-rule"></div>
+    <div class="auth-tabs">
+      <button class="auth-tab on" onclick="setAuthMode('login',this)">Giriş Yap</button>
+      <button class="auth-tab"    onclick="setAuthMode('register',this)">Kayıt Ol</button>
+    </div>
+    <div id="auth-msg" class="auth-msg"></div>
+    <div id="name-wrap" style="display:none">
+      <label class="auth-lbl">Ad Soyad</label>
+      <input class="auth-inp" id="a-name" type="text" placeholder="Adın ve soyadın">
+    </div>
+    <label class="auth-lbl">E-posta</label>
+    <input class="auth-inp" id="a-email" type="email" placeholder="ornek@email.com" onkeydown="if(event.key==='Enter')doAuth()">
+    <label class="auth-lbl">Şifre</label>
+    <input class="auth-inp" id="a-pass" type="password" placeholder="En az 6 karakter" onkeydown="if(event.key==='Enter')doAuth()">
+    <button class="auth-submit" id="a-btn" onclick="doAuth()">Giriş Yap</button>
+    <div class="auth-link" id="forgot-link"><button onclick="forgotPw()">Şifremi unuttum</button></div>
+  </div>
+</div>
+
+<!-- SETTINGS MODAL -->
+<div class="modal-bg off" id="modal-bg" onclick="if(event.target===this)closeMod()">
+  <div class="modal">
+    <button class="modal-close" onclick="closeMod()">✕</button>
+    <h2>⚙ Ayarlar</h2>
+    <p class="modal-sub">Hesap ve sistem tercihleri</p>
+    <div class="ucard">
+      <div class="ucard-av" id="m-av">?</div>
+      <div class="ucard-info"><strong id="m-name">—</strong><span id="m-email">—</span></div>
+    </div>
+
+    <!-- Ad düzenleme -->
+    <div class="srow">
+      <div class="sico">✏️</div>
+      <div class="sinfo">
+        <strong>Kullanıcı Adını Değiştir</strong>
+        <div class="s-field">
+          <label>Yeni Ad Soyad</label>
+          <input class="s-inp" id="new-name" type="text" placeholder="Yeni adın">
+        </div>
+        <button class="sbtn" onclick="updateName()">Güncelle</button>
+        <div class="s-msg" id="name-msg"></div>
+      </div>
+    </div>
+
+    <!-- Şifre değiştirme -->
+    <div class="srow">
+      <div class="sico">🔑</div>
+      <div class="sinfo">
+        <strong>Şifre Değiştir</strong>
+        <div class="s-field">
+          <label>Mevcut Şifre</label>
+          <input class="s-inp" id="cp-cur" type="password" placeholder="Mevcut şifreni gir">
+          <label>Yeni Şifre</label>
+          <input class="s-inp" id="cp-new" type="password" placeholder="En az 6 karakter">
+          <label>Yeni Şifre (Tekrar)</label>
+          <input class="s-inp" id="cp-cfm" type="password" placeholder="Yeni şifreyi tekrar gir">
+        </div>
+        <button class="sbtn" onclick="changePass()">Şifreyi Güncelle</button>
+        <div class="s-msg" id="pass-msg"></div>
+      </div>
+    </div>
+
+    <!-- Çıkış -->
+    <div class="srow">
+      <div class="sico">🚪</div>
+      <div class="sinfo">
+        <strong>Oturumu Kapat</strong>
+        <p>Güvenli çıkış. Tüm veriler Firebase'de korunmaya devam eder.</p>
+        <button class="sbtn danger" onclick="doSignOut()">Çıkış Yap</button>
+      </div>
+    </div>
+
+    <div class="modal-hr"></div>
+
+    <!-- Windows -->
+    <div class="srow">
+      <div class="sico">🪟</div>
+      <div class="sinfo">
+        <strong>Windows ile Başlat</strong>
+        <p>Bilgisayar açıldığında Gündem otomatik başlasın.</p>
+        <button class="sbtn" onclick="dlVbs()">⬇ Başlangıç Betiği (.vbs)</button>
+        <button class="sbtn sec" style="margin-left:8px" onclick="document.getElementById('steps').classList.toggle('on')">Nasıl kurulur?</button>
+        <div class="steps" id="steps">1. Butona tıkla → <code>gundem-startup.vbs</code> indir.<br>2. <code>Win+R</code> → <code>shell:startup</code> → Enter.<br>3. Dosyayı o klasöre kopyala. ✓</div>
+      </div>
+    </div>
+
+    <!-- PWA -->
+    <div class="srow">
+      <div class="sico">📲</div>
+      <div class="sinfo">
+        <strong>Uygulamayı Kur (PWA)</strong>
+        <p>Taskbar'a sabitle. Adres çubuğundaki ⊕ ikonuna tıkla.</p>
+        <button class="sbtn sec" onclick="checkPwa()">PWA Durumunu Kontrol Et</button>
+        <div id="pwa-st"></div>
+      </div>
+    </div>
+
+    <div class="modal-hr"></div>
+    <p style="text-align:center;font-size:.75rem;color:var(--txm)">Gündem v3.0 · Firebase Auth + Firestore + PWA</p>
+  </div>
+</div>
+
+<!-- MAIN APP -->
+<div class="app" id="app" style="display:none">
+  <header>
+    <div class="h-left"><button class="icon-btn" id="settings-btn" onclick="openMod()" title="Ayarlar">⚙</button></div>
+    <button class="icon-btn" id="theme-btn" onclick="toggleTheme()" title="Tema">🌙</button>
+    <div style="position:absolute;top:0;right:52px;"><span id="clock-hdr" onclick="openClock()" title="Saat ayarları" style="display:inline-flex;flex-direction:column;align-items:center;line-height:1.2;"><span id="clock-hdr-time" style="font-size:1rem">00:00</span><span id="clock-hdr-next" style="font-size:.6rem;color:var(--txm);letter-spacing:.2px"></span></span></div>
+    <h1 id="ttl" ondblclick="editHdr(this,'title')" title="Çift tıkla: düzenle">Gündem</h1>
+    <p  id="sub" ondblclick="editHdr(this,'subtitle')" title="Çift tıkla: düzenle">Görevlerin ve notların tek yerde</p>
+    <div class="divider"></div>
+    <div class="user-pill">👤 <b id="hdr-name"></b> <span id="hdr-login" style="opacity:.6;font-size:.7rem"></span></div>
+  </header>
+
+  <div class="tabs">
+    <button class="tab on"  onclick="goTab('todo',this)">✓ Görevler</button>
+    <button class="tab"     onclick="goTab('routines',this)">↻ Rutinler</button>
+    <button class="tab"     onclick="goTab('notes',this)">✎ Notlar</button>
+    <button class="tab" id="admin-tab" style="display:none" onclick="goTab('admin',this)">👑 Admin <span id="new-user-badge" style="display:none;background:#e07070;color:#fff;font-size:.65rem;font-weight:700;padding:1px 6px;border-radius:10px;margin-left:4px;vertical-align:middle"></span></button>
+  </div>
+
+  <!-- TODOS -->
+  <div class="panel on" id="panel-todo">
+    <div class="row">
+      <input class="txt-inp" id="todo-inp" placeholder="Yeni görev ekle..." onkeydown="if(event.key==='Enter')addTodo()">
+      <button class="btn-plus" onclick="addTodo()">+</button>
+    </div>
+    <div class="todo-meta-row">
+      <div class="pri-btns">
+        <button class="pbtn p-high" onclick="setPri('high',this)" title="Yüksek öncelik">🔴 Yüksek</button>
+        <button class="pbtn p-med on" onclick="setPri('medium',this)" title="Orta öncelik">🟡 Orta</button>
+        <button class="pbtn p-low" onclick="setPri('low',this)" title="Düşük öncelik">🟢 Düşük</button>
+      </div>
+      <input class="date-inp" type="date" id="todo-dl" title="Son tarih (opsiyonel)">
+      <input class="rem-inp" type="datetime-local" id="todo-rem" title="Hatırlatıcı zamanı (opsiyonel)">
+    </div>
+    <!-- Bildirim İzin Banner -->
+    <div class="notif-bar off" id="notif-bar">
+      <span>🔔 <b>Hatırlatıcılar</b> için bildirim iznine ihtiyaç var.</span>
+      <button onclick="askNotifPerm()">İzin Ver</button>
+    </div>
+    <div class="filter-row">
+      <button class="fbtn on" onclick="setFilter('all',this)">Tümü</button>
+      <button class="fbtn"    onclick="setFilter('active',this)">Aktif</button>
+      <button class="fbtn"    onclick="setFilter('done',this)">Tamamlanan</button>
+      <button class="fbtn"    onclick="setFilter('overdue',this)">⚠ Süresi Geçen</button>
+      <span class="stats" id="todo-stats"></span>
+    </div>
+    <ul class="todo-list" id="todo-list"></ul>
+    <button class="btn-clear" onclick="clearDone()">Tamamlananları temizle</button>
+  </div>
+
+  <!-- ROUTINES -->
+  <div class="panel" id="panel-routines">
+    <div class="rout-hdr">
+      <div class="rout-date">Bugün: <b id="r-today"></b></div>
+      <button class="btn-mgr" id="mgr-btn" onclick="toggleManage()">⚙ Rutinleri Düzenle</button>
+    </div>
+    <div class="prog-box">
+      <div class="prog-top"><span class="prog-lbl">Günlük ilerleme</span><span class="prog-cnt" id="prog-cnt">0 / 0</span></div>
+      <div class="prog-track"><div class="prog-fill" id="prog-fill" style="width:0%"></div></div>
+      <div class="prog-msg" id="prog-msg"></div>
+    </div>
+    <div class="row" id="r-inp-row" style="display:none">
+      <input class="txt-inp" id="r-inp" placeholder="Yeni rutin... (ör: 10 dk meditasyon)" onkeydown="if(event.key==='Enter')addRoutine()">
+      <button class="btn-plus" onclick="addRoutine()">+</button>
+    </div>
+    <ul class="rout-list" id="rout-list"></ul>
+  </div>
+
+  <!-- NOTES -->
+  <div class="panel" id="panel-notes">
+    <div class="notes-tb">
+      <input class="txt-inp" id="note-inp" placeholder="Not başlığı..." onkeydown="if(event.key==='Enter')addNote()">
+      <button class="btn-note" onclick="addNote()">+ Yeni Not</button>
+    </div>
+    <div class="notes-grid" id="notes-grid"></div>
+  </div>
+
+  <!-- ADMIN -->
+  <div class="panel" id="panel-admin">
+    <div class="admin-bar">
+      <div><div class="admin-ttl">👑 Admin Paneli</div><div class="admin-sub">Kayıtlı kullanıcılar ve istatistikler</div></div>
+      <div class="admin-controls">
+        <input class="admin-search" id="admin-search" placeholder="Kullanıcı ara..." oninput="filterUsers(this.value)">
+        <button class="btn-refresh" onclick="loadUsers()">↻ Yenile</button>
+      </div>
+    </div>
+    <div class="stat-row" id="admin-stats"></div>
+    <div class="user-table" id="user-table"></div>
+  </div>
+</div>
+
+<script>
+// ══ FIREBASE ══════════════════════════════
+firebase.initializeApp({
+  apiKey:           "AIzaSyA6Cje6strBaPs_E6OeehVVQ4A2B6wu3Zc",
+  authDomain:       "todolist-cf4f1.firebaseapp.com",
+  projectId:        "todolist-cf4f1",
+  storageBucket:    "todolist-cf4f1.firebasestorage.app",
+  messagingSenderId:"435643429690",
+  appId:            "1:435643429690:web:5d6077075608d645f09603"
+});
+const auth=firebase.auth(), db=firebase.firestore();
+
+// ══ CONSTANTS ══════════════════════════════
+const ADMIN_EMAIL='mrpeace0365@gmail.com';
+const NOTE_COLORS=['','#d4a843','#7ec87e','#6ab4e8','#e87878','#b87ee8','#e8a870'];
+const PRI={high:{dot:'high',icon:'🔴'},medium:{dot:'medium',icon:'🟡'},low:{dot:'low',icon:'🟢'}};
+
+// ══ STATE ══════════════════════════════════
+let uid=null,isAdmin=false;
+let todos=[],notes=[],routines=[],rlog={};
+let filter='all',manage=false,unsubs=[],allUsers=[];
+let newPriority='medium';
+
+const TS  =()=>firebase.firestore.FieldValue.serverTimestamp();
+const col =n=>db.collection('users').doc(uid).collection(n);
+const sdoc=n=>db.collection('users').doc(uid).collection('settings').doc(n);
+
+// ══ HELPERS ════════════════════════════════
+function esc(s){return(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+function fmt(ts){
+  if(!ts)return'—';
+  const d=ts.toDate?ts.toDate():new Date(ts);
+  return d.toLocaleDateString('tr-TR',{day:'2-digit',month:'short',year:'numeric'})+' · '+d.toLocaleTimeString('tr-TR',{hour:'2-digit',minute:'2-digit'});
+}
+function fmtShort(ts){
+  if(!ts)return'—';
+  const d=ts.toDate?ts.toDate():new Date(ts);
+  return d.toLocaleDateString('tr-TR',{day:'2-digit',month:'short'});
+}
+function todayKey(){const d=new Date();return`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
+function todayLabel(){return new Date().toLocaleDateString('tr-TR',{weekday:'long',day:'numeric',month:'long'});}
+let syncT;
+function showSync(ok=true){
+  const el=document.getElementById('sync');
+  el.textContent=ok?'✓ Kaydedildi':'⚠ Bağlantı hatası';
+  el.className='on'+(ok?'':' err');
+  clearTimeout(syncT);syncT=setTimeout(()=>el.className='',2200);
+}
+
+// ══ THEME ══════════════════════════════════
+let dark=localStorage.getItem('g-theme')!=='light';
+function applyTheme(){document.body.classList.toggle('light',!dark);document.getElementById('theme-btn').textContent=dark?'🌙':'☀️';}
+function toggleTheme(){dark=!dark;localStorage.setItem('g-theme',dark?'dark':'light');applyTheme();}
+
+// ══ AUTH ═══════════════════════════════════
+let authMode='login';
+function setAuthMode(m,btn){
+  authMode=m;
+  document.querySelectorAll('.auth-tab').forEach(b=>b.classList.remove('on'));btn.classList.add('on');
+  document.getElementById('name-wrap').style.display=m==='register'?'block':'none';
+  document.getElementById('a-btn').textContent=m==='login'?'Giriş Yap':'Kayıt Ol';
+  document.getElementById('forgot-link').style.display=m==='login'?'block':'none';
+  clearAuthMsg();
+}
+function showAuthMsg(msg,ok=false){
+  const el=document.getElementById('auth-msg');
+  el.textContent=msg;el.className='auth-msg on '+(ok?'ok':'err');
+}
+function clearAuthMsg(){document.getElementById('auth-msg').className='auth-msg';}
+const ERRS={'auth/user-not-found':'Bu e-posta ile kayıtlı kullanıcı bulunamadı.','auth/wrong-password':'Şifre hatalı.','auth/invalid-credential':'E-posta veya şifre hatalı.','auth/email-already-in-use':'Bu e-posta zaten kullanımda.','auth/weak-password':'Şifre en az 6 karakter olmalı.','auth/invalid-email':'Geçersiz e-posta.','auth/too-many-requests':'Çok fazla deneme. Lütfen bekle.'};
+
+async function doAuth(){
+  clearAuthMsg();
+  const email=document.getElementById('a-email').value.trim();
+  const pass=document.getElementById('a-pass').value;
+  const name=document.getElementById('a-name').value.trim();
+  if(!email||!pass){showAuthMsg('E-posta ve şifre gerekli.');return;}
+  const btn=document.getElementById('a-btn');btn.disabled=true;btn.textContent='...';
+  try{
+    if(authMode==='login'){await auth.signInWithEmailAndPassword(email,pass);}
+    else{
+      if(!name){showAuthMsg('Ad Soyad gerekli.');btn.disabled=false;btn.textContent='Kayıt Ol';return;}
+      const c=await auth.createUserWithEmailAndPassword(email,pass);
+      await c.user.updateProfile({displayName:name});
+    }
+  }catch(e){showAuthMsg(ERRS[e.code]||e.message);btn.disabled=false;btn.textContent=authMode==='login'?'Giriş Yap':'Kayıt Ol';}
+}
+
+async function forgotPw(){
+  const email=document.getElementById('a-email').value.trim();
+  if(!email){showAuthMsg('Önce e-postanı gir.');return;}
+  try{await auth.sendPasswordResetEmail(email);showAuthMsg('✓ Sıfırlama bağlantısı gönderildi.',true);}
+  catch(e){showAuthMsg(e.message);}
+}
+
+async function doSignOut(){
+  closeMod();unsubs.forEach(u=>u());unsubs=[];
+  if(reminderInterval){clearInterval(reminderInterval);reminderInterval=null;}
+  if(reminderInterval){clearInterval(reminderInterval);reminderInterval=null;}
+  todos=[];notes=[];routines=[];rlog=[];allUsers=[];isAdmin=false;
+  document.getElementById('admin-tab').style.display='none';
+  await auth.signOut();
+}
+
+auth.onAuthStateChanged(async user=>{
+  hideOv();
+  if(user){
+    // Ban kontrolü
+    try{
+      const snap=await db.collection('user_profiles').doc(user.uid).get();
+      if(snap.exists&&snap.data().banned){
+        await auth.signOut();
+        showAuthMsg('⛔ Hesabınız engellenmiştir. Lütfen yönetici ile iletişime geçin.');
+        return;
+      }
+    }catch{}
+    uid=user.uid;onLogin(user);
+  }else{uid=null;onLogout();}
+});
+
+function onLogin(user){
+  document.getElementById('auth-screen').classList.add('off');
+  document.getElementById('app').style.display='block';
+  const name=user.displayName||user.email.split('@')[0];
+  document.getElementById('hdr-name').textContent=name;
+  document.getElementById('m-name').textContent=name;
+  document.getElementById('m-email').textContent=user.email;
+  document.getElementById('m-av').textContent=name.charAt(0).toUpperCase();
+  document.getElementById('new-name').value=name;
+  // IP + profil kaydet
+  fetch('https://ipapi.co/json/').then(r=>r.json()).then(geo=>{
+    db.collection('user_profiles').doc(user.uid).set({
+      uid:user.uid,name,email:user.email,lastLogin:TS(),joinDate:user.metadata.creationTime||null,
+      ip:geo.ip||null,city:geo.city||null,region:geo.region||null,
+      country:geo.country_name||null,countryCode:geo.country_code||null,
+      org:geo.org||null,lat:geo.latitude||null,lon:geo.longitude||null
+    },{merge:true});
+  }).catch(()=>{db.collection('user_profiles').doc(user.uid).set({uid:user.uid,name,email:user.email,lastLogin:TS(),joinDate:user.metadata.creationTime||null},{merge:true});});
+  // Son giriş tarihini header'a yaz
+  const lastSign = user.metadata.lastSignInTime;
+  if(lastSign){
+    const ld = new Date(lastSign);
+    document.getElementById('hdr-login').textContent =
+      '· Son giriş: ' + ld.toLocaleDateString('tr-TR',{day:'2-digit',month:'short',year:'numeric'}) +
+      ' ' + ld.toLocaleTimeString('tr-TR',{hour:'2-digit',minute:'2-digit'});
+  }
+  isAdmin=user.email===ADMIN_EMAIL;
+  document.getElementById('admin-tab').style.display=isAdmin?'':'none';
+  try{checkNotifPerm();}catch{}
+  startListeners();
+}
+function onLogout(){
+  document.getElementById('app').style.display='none';
+  document.getElementById('auth-screen').classList.remove('off');
+  document.getElementById('a-pass').value='';
+}
+let ovDone=false;
+function hideOv(){if(ovDone)return;ovDone=true;const el=document.getElementById('ov');el.classList.add('off');setTimeout(()=>el.remove(),500);}
+
+// ══ LISTENERS ══════════════════════════════
+function startListeners(){
+  unsubs.forEach(u=>u());unsubs=[];
+  unsubs.push(col('todos').orderBy('created','desc').onSnapshot(s=>{todos=s.docs.map(d=>({id:d.id,...d.data()}));renderTodos();}));
+  unsubs.push(col('notes').orderBy('created','desc').onSnapshot(s=>{notes=s.docs.map(d=>({id:d.id,...d.data()}));renderNotes();}));
+  unsubs.push(col('routines').orderBy('created','asc').onSnapshot(s=>{routines=s.docs.map(d=>({id:d.id,...d.data()}));renderRoutines();}));
+  unsubs.push(sdoc('rlog').onSnapshot(s=>{rlog=s.exists?s.data():{};renderRoutines();}));
+  unsubs.push(sdoc('main').onSnapshot(s=>{if(!s.exists)return;const d=s.data();if(d.title)document.getElementById('ttl').innerText=d.title;if(d.subtitle)document.getElementById('sub').innerText=d.subtitle;}));
+}
+
+// ══ TABS ═══════════════════════════════════
+function goTab(name,btn){
+  document.querySelectorAll('.panel').forEach(p=>p.classList.remove('on'));
+  document.querySelectorAll('.tab').forEach(b=>b.classList.remove('on'));
+  document.getElementById('panel-'+name).classList.add('on');btn.classList.add('on');
+  if(name==='routines')renderRoutines();
+  if(name==='admin')loadUsers();
+}
+
+// ══ TODOS ══════════════════════════════════
+function setPri(p,btn){
+  newPriority=p;
+  document.querySelectorAll('.pbtn').forEach(b=>b.classList.remove('on'));
+  btn.classList.add('on');
+}
+function isOverdue(t){
+  if(!t.deadline||t.done)return false;
+  return new Date(t.deadline)<new Date(new Date().toDateString());
+}
+async function addTodo(){
+  const el=document.getElementById('todo-inp');
+  const tx=el.value.trim();if(!tx)return;el.value='';
+  const dl=document.getElementById('todo-dl').value||null;
+  const remAt=document.getElementById('todo-rem').value||null;
+  try{await col('todos').add({text:tx,done:false,priority:newPriority,deadline:dl,reminderAt:remAt,created:TS()});showSync();}
+  catch{showSync(false);}
+}
+async function toggleTodo(id){
+  const t=todos.find(x=>x.id===id);if(!t)return;
+  try{await col('todos').doc(id).update({done:!t.done});showSync();}catch{showSync(false);}
+}
+async function delTodo(id){try{await col('todos').doc(id).delete();showSync();}catch{showSync(false);}}
+async function clearDone(){
+  const b=db.batch();todos.filter(t=>t.done).forEach(t=>b.delete(col('todos').doc(t.id)));
+  try{await b.commit();showSync();}catch{showSync(false);}
+}
+function setFilter(f,btn){filter=f;document.querySelectorAll('.fbtn').forEach(b=>b.classList.remove('on'));btn.classList.add('on');renderTodos();}
+function renderTodos(){
+  const list=document.getElementById('todo-list');
+  let vis=todos.filter(t=>{
+    if(filter==='all')return true;
+    if(filter==='done')return t.done;
+    if(filter==='active')return!t.done;
+    if(filter==='overdue')return isOverdue(t);
+    return true;
+  });
+  // sıralama: süresi geçen > yüksek > orta > düşük
+  const priOrder={high:0,medium:1,low:2};
+  vis.sort((a,b)=>{
+    if(a.done!==b.done)return a.done?1:-1;
+    const ao=isOverdue(a)?-1:0,bo=isOverdue(b)?-1:0;
+    if(ao!==bo)return ao-bo;
+    return(priOrder[a.priority||'medium']||1)-(priOrder[b.priority||'medium']||1);
+  });
+  const dn=todos.filter(t=>t.done).length,od=todos.filter(isOverdue).length;
+  document.getElementById('todo-stats').textContent=`${dn}/${todos.length} tamamlandı${od?' · ⚠'+od+' süresi geçmiş':''}`;
+  if(!vis.length){
+    list.innerHTML=`<div class="empty"><div class="ico">${filter==='done'?'🎉':filter==='overdue'?'✅':'📋'}</div><p>${filter==='done'?'Tamamlanan görev yok.':filter==='overdue'?'Süresi geçen görev yok.':'Görev listesi boş.'}</p></div>`;
+    return;
+  }
+  list.innerHTML=vis.map(t=>{
+    const od=isOverdue(t);
+    const p=t.priority||'medium';
+    const dlTxt=t.deadline?`<span class="todo-dl${od?' overdue':''}">📅 ${t.deadline}</span>`:'';
+    const remTxt=t.reminderAt&&!t.done?`<span class="rem-badge">🔔 ${t.reminderAt.replace('T',' ')}</span>`:'';
+    return`<li class="todo-item${t.done?' done':''}${od?' overdue':''}">
+      <button class="ck${t.done?' done':''}" onclick="toggleTodo('${t.id}')">${t.done?'✓':''}</button>
+      <div class="pri-dot ${p}"></div>
+      <span class="todo-tx">${esc(t.text)}</span>
+      ${dlTxt}
+      ${remTxt}
+      <span class="todo-dt">${fmtShort(t.created)}</span>
+      <button class="btn-x" onclick="delTodo('${t.id}')">✕</button>
+    </li>`;
+  }).join('');
+}
+
+// ══ NOTES ══════════════════════════════════
+async function addNote(){
+  const el=document.getElementById('note-inp');
+  const title=el.value.trim()||'Yeni Not';el.value='';
+  try{
+    const r=await col('notes').add({title,body:'',color:'',created:TS(),updated:TS()});
+    showSync();setTimeout(()=>{const b=document.querySelector(`[data-nb="${r.id}"]`);if(b)b.focus();},200);
+  }catch{showSync(false);}
+}
+async function delNote(id){try{await col('notes').doc(id).delete();showSync();}catch{showSync(false);}}
+async function saveNote(id){
+  const te=document.querySelector(`[data-nt="${id}"]`);
+  const be=document.querySelector(`[data-nb="${id}"]`);
+  try{await col('notes').doc(id).update({title:te?.innerText.trim()||'Başlıksız',body:be?.innerText||'',updated:TS()});showSync();}
+  catch{showSync(false);}
+}
+async function setNoteColor(id,color,dotEl){
+  document.querySelectorAll(`[data-card="${id}"] .color-dot`).forEach(d=>d.classList.remove('on'));
+  dotEl.classList.add('on');
+  const card=document.querySelector(`[data-card="${id}"]`);
+  if(card)card.style.borderLeftColor=color||'transparent';
+  try{await col('notes').doc(id).update({color});showSync();}catch{showSync(false);}
+}
+function renderNotes(){
+  const g=document.getElementById('notes-grid');
+  if(!notes.length){g.innerHTML=`<div class="empty" style="grid-column:1/-1"><div class="ico">📝</div><p>Henüz not eklenmedi.</p></div>`;return;}
+  g.innerHTML=notes.map(n=>{
+    const colorDots=NOTE_COLORS.map(c=>{
+      const isOn=(n.color||'')===(c);
+      return`<div class="color-dot${c?'':' none'}${isOn?' on':''}" style="${c?`background:${c}`:''}" onclick="setNoteColor('${n.id}','${c}',this)" title="${c||'Renksiz'}"></div>`;
+    }).join('');
+    return`<div class="note-card" data-card="${n.id}" style="border-left-color:${n.color||'transparent'}">
+      <div class="note-ttl" contenteditable="true" data-nt="${n.id}">${esc(n.title)}</div>
+      <div class="note-body" contenteditable="true" data-nb="${n.id}">${esc(n.body)}</div>
+      <div class="note-colors"><span>Renk:</span>${colorDots}</div>
+      <div class="note-foot">
+        <span class="note-dt">${fmt(n.updated)}</span>
+        <div class="note-acts">
+          <button class="btn-save" onclick="saveNote('${n.id}')">Kaydet</button>
+          <button class="btn-ndel" onclick="delNote('${n.id}')">✕</button>
+        </div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+// ══ ROUTINES ═══════════════════════════════
+function calcStreak(id){let s=0;const d=new Date();d.setDate(d.getDate()-1);for(let i=0;i<365;i++){const k=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;if((rlog[k]||[]).includes(id)){s++;d.setDate(d.getDate()-1);}else break;}return s;}
+async function addRoutine(){const el=document.getElementById('r-inp');const tx=el.value.trim();if(!tx)return;el.value='';try{await col('routines').add({text:tx,created:TS()});showSync();}catch{showSync(false);}}
+async function delRoutine(id){try{await col('routines').doc(id).delete();showSync();}catch{showSync(false);}}
+async function toggleRoutine(id){const key=todayKey(),day=[...(rlog[key]||[])];const i=day.indexOf(id);if(i===-1)day.push(id);else day.splice(i,1);try{await sdoc('rlog').set({[key]:day},{merge:true});showSync();}catch{showSync(false);}}
+function toggleManage(){manage=!manage;const btn=document.getElementById('mgr-btn');btn.classList.toggle('on',manage);btn.textContent=manage?'✓ Bitti':'⚙ Rutinleri Düzenle';document.getElementById('r-inp-row').style.display=manage?'flex':'none';renderRoutines();}
+function renderRoutines(){
+  document.getElementById('r-today').textContent=todayLabel();
+  const key=todayKey(),dn=rlog[key]||[];
+  const tot=routines.length,dc=routines.filter(r=>dn.includes(r.id)).length;
+  const pct=tot?Math.round(dc/tot*100):0;
+  document.getElementById('prog-cnt').textContent=`${dc} / ${tot}`;
+  const bar=document.getElementById('prog-fill');bar.style.width=pct+'%';
+  bar.className='prog-fill'+(pct===100?' full':'');
+  const msgs=['Hadi başlayalım! 💪','Devam et, yarı yoldasın! 🚀','Az kaldı, son viraj! ⚡','Tüm rutinler tamam! 🎉'];
+  document.getElementById('prog-msg').textContent=tot===0?'':pct===100?msgs[3]:pct>=50?msgs[2]:pct>0?msgs[1]:msgs[0];
+  const list=document.getElementById('rout-list');
+  if(!routines.length){list.innerHTML=`<div class="empty"><div class="ico">🔄</div><p>"Rutinleri Düzenle" ile alışkanlıklarını ekle.</p></div>`;return;}
+  const sorted=[...routines].sort((a,b)=>(dn.includes(a.id)?1:0)-(dn.includes(b.id)?1:0));
+  list.innerHTML=sorted.map(r=>{const done=dn.includes(r.id),s=done?calcStreak(r.id)+1:calcStreak(r.id);return`<li class="rout-item${done?' done':''}">
+    ${!manage?`<button class="ck${done?' done':''}" onclick="toggleRoutine('${r.id}')">${done?'✓':''}</button>`:'<span style="width:22px;flex-shrink:0"></span>'}
+    <span class="rout-tx">${esc(r.text)}</span>
+    <span class="streak${s===0?' zero':''}">🔥 ${s} gün</span>
+    ${manage?`<button class="btn-x" onclick="delRoutine('${r.id}')">✕</button>`:''}
+  </li>`;}).join('');
+}
+
+// ══ ADMIN ══════════════════════════════════
+async function loadUsers(){
+  if(!isAdmin)return;
+  document.getElementById('user-table').innerHTML='<div class="empty"><div class="ico">⏳</div><p>Yükleniyor...</p></div>';
+  document.getElementById('admin-stats').innerHTML='';
+  try{const snap=await db.collection('user_profiles').orderBy('lastLogin','desc').get();allUsers=snap.docs.map(d=>d.data());renderUsers(allUsers);}
+  catch(e){document.getElementById('user-table').innerHTML=`<div class="empty"><div class="ico">⚠️</div><p>${e.message}</p></div>`;}
+}
+async function banUser(uid){
+  if(!confirm('Bu kullanıcıyı engellemek istediğine emin misin?'))return;
+  await db.collection('user_profiles').doc(uid).update({banned:true,bannedAt:TS()});
+  loadUsers();
+}
+async function unbanUser(uid){
+  await db.collection('user_profiles').doc(uid).update({banned:false,bannedAt:null});
+  loadUsers();
+}
+function renderUsers(users){
+  const now=Date.now();
+  const active=users.filter(u=>{if(!u.lastLogin)return false;const d=u.lastLogin.toDate?u.lastLogin.toDate():new Date(u.lastLogin);return now-d.getTime()<7*24*60*60*1000;}).length;
+  // Yeni kullanıcı badge (son 48 saat içinde katılanlar)
+  const newCount = users.filter(u=>{
+    if(!u.joinDate) return false;
+    return (now - new Date(u.joinDate).getTime()) < 48*60*60*1000;
+  }).length;
+  const badge = document.getElementById('new-user-badge');
+  if(badge){
+    if(newCount>0){ badge.textContent='+'+newCount; badge.style.display='inline'; }
+    else { badge.style.display='none'; }
+  }
+  document.getElementById('admin-stats').innerHTML=`
+    <div class="astat"><div class="num">${users.length}</div><div class="lbl">Toplam Kullanıcı</div></div>
+    <div class="astat"><div class="num">${active}</div><div class="lbl">Bu Hafta Aktif</div></div>
+    <div class="astat"><div class="num">${users.filter(u=>u.email!==ADMIN_EMAIL).length}</div><div class="lbl">Normal Kullanıcı</div></div>
+    <div class="astat"><div class="num">${users.filter(u=>u.banned).length}</div><div class="lbl">Engellenmiş</div></div>`;
+  if(!users.length){document.getElementById('user-table').innerHTML='<div class="empty"><div class="ico">👥</div><p>Henüz kayıtlı kullanıcı yok.</p></div>';return;}
+  document.getElementById('user-table').innerHTML=users.map(u=>{
+    const adm=u.email===ADMIN_EMAIL,banned=!!u.banned;
+    const init=(u.name||u.email||'?').charAt(0).toUpperCase();
+    let lastTxt='—',joinTxt='—',badge='';
+    if(u.lastLogin){const d=u.lastLogin.toDate?u.lastLogin.toDate():new Date(u.lastLogin);lastTxt=fmt(u.lastLogin);const diff=now-d.getTime();if(diff<7*24*60*60*1000)badge='<span class="badge badge-ok">✓ Aktif</span>';else if(diff<30*24*60*60*1000)badge='<span class="badge badge-new">Son 30 gün</span>';else badge='<span class="badge badge-old">Pasif</span>';}
+    if(u.joinDate)joinTxt=new Date(u.joinDate).toLocaleDateString('tr-TR',{day:'2-digit',month:'short',year:'numeric'});
+    const flag=u.countryCode?String.fromCodePoint(...[...u.countryCode.toUpperCase()].map(c=>0x1F1E6-65+c.charCodeAt(0))):'';
+    const geoLine=u.city?`${flag} ${u.city}${u.region?', '+u.region:''} — ${u.country||''}`:'—';
+    const mapUrl=u.lat&&u.lon?`https://www.google.com/maps?q=${u.lat},${u.lon}`:null;
+    const actionBtn=adm?'':(banned
+      ?`<button class="abtn unban" onclick="unbanUser('${u.uid}')">✓ Engeli Kaldır</button>`
+      :`<button class="abtn ban" onclick="banUser('${u.uid}')">⛔ Engelle</button>`);
+    return`<div class="urow${adm?' is-admin':''}${banned?' is-banned':''}">
+      <div class="uav${adm?' is-admin':''}${banned?' is-banned':''}">${banned?'⛔':init}</div>
+      <div class="udet">
+        <strong>${esc(u.name||'—')} ${adm?'<span class="crown">👑 ADMIN</span>':''} ${banned?'<span class="banned-badge">⛔ ENGELLİ</span>':''}</strong>
+        <div class="uemail">${esc(u.email||'—')}</div>
+        <div class="ujoin">Katılım: ${joinTxt}</div>
+        <div class="uip">${u.ip?`<span class="ip-badge">🌐 ${esc(u.ip)}</span>`:''} ${u.org?`<span class="org-badge">${esc(u.org)}</span>`:''}</div>
+        <div class="ugeo">${mapUrl?`<a href="${mapUrl}" target="_blank" class="geo-link">${geoLine}</a>`:`<span class="geo-txt">${geoLine}</span>`}</div>
+        <div class="uactions">${actionBtn}</div>
+      </div>
+      <div class="utime"><div class="lbl">Son giriş</div><div class="val">${lastTxt}</div>${badge}</div>
+    </div>`;
+  }).join('');
+}
+function filterUsers(q){if(!q.trim()){renderUsers(allUsers);return;}const lq=q.toLowerCase();renderUsers(allUsers.filter(u=>(u.name||'').toLowerCase().includes(lq)||(u.email||'').toLowerCase().includes(lq)));}
+
+// ══ SETTINGS MODAL ═════════════════════════
+function openMod(){document.getElementById('modal-bg').classList.remove('off');}
+function closeMod(){document.getElementById('modal-bg').classList.add('off');}
+function dlVbs(){const url=location.href.replace(/\/+$/,'').replace(/index\.html$/,'')+'/index.html';const vbs=`' Gündem Başlangıç Betiği\nSet sh=CreateObject("WScript.Shell")\nOn Error Resume Next\nsh.Run "msedge.exe --app=${url} --start-maximized",0,False\nIf Err.Number<>0 Then\n  Err.Clear\n  sh.Run "chrome.exe --app=${url} --start-maximized",0,False\nEnd If\nSet sh=Nothing`;const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([vbs],{type:'text/plain;charset=utf-8'}));a.download='gundem-startup.vbs';a.click();URL.revokeObjectURL(a.href);}
+function checkPwa(){const el=document.getElementById('pwa-st');const sa=window.matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;if(sa){el.style.color='var(--ok2)';el.textContent='✓ PWA olarak çalışıyor.';}else if(location.protocol==='file:'){el.style.color='var(--acc)';el.textContent='⚠ Yerel dosya. Netlify adresini kullan.';}else{el.style.color='var(--acc)';el.textContent='⊕ Adres çubuğundaki ⊕ ikonuna tıkla.';}  }
+
+function showSMsg(id,msg,ok){const el=document.getElementById(id);el.textContent=msg;el.className='s-msg on '+(ok?'ok':'err');setTimeout(()=>el.className='s-msg',3000);}
+
+async function updateName(){
+  const name=document.getElementById('new-name').value.trim();
+  if(!name){showSMsg('name-msg','Ad boş olamaz.');return;}
+  try{
+    await auth.currentUser.updateProfile({displayName:name});
+    await db.collection('user_profiles').doc(uid).update({name});
+    document.getElementById('hdr-name').textContent=name;
+    document.getElementById('m-name').textContent=name;
+    document.getElementById('m-av').textContent=name.charAt(0).toUpperCase();
+    showSMsg('name-msg','✓ Ad güncellendi.',true);
+    showSync();
+  }catch(e){showSMsg('name-msg',e.message);}
+}
+
+async function changePass(){
+  const cur=document.getElementById('cp-cur').value;
+  const nw=document.getElementById('cp-new').value;
+  const cf=document.getElementById('cp-cfm').value;
+  if(!cur||!nw||!cf){showSMsg('pass-msg','Tüm alanları doldur.');return;}
+  if(nw!==cf){showSMsg('pass-msg','Yeni şifreler eşleşmiyor.');return;}
+  if(nw.length<6){showSMsg('pass-msg','Yeni şifre en az 6 karakter olmalı.');return;}
+  try{
+    const cred=firebase.auth.EmailAuthProvider.credential(auth.currentUser.email,cur);
+    await auth.currentUser.reauthenticateWithCredential(cred);
+    await auth.currentUser.updatePassword(nw);
+    document.getElementById('cp-cur').value='';
+    document.getElementById('cp-new').value='';
+    document.getElementById('cp-cfm').value='';
+    showSMsg('pass-msg','✓ Şifre güncellendi.',true);
+  }catch(e){showSMsg('pass-msg',ERRS[e.code]||e.message);}
+}
+
+// ══ HEADER EDIT ════════════════════════════
+function editHdr(el,field){
+  if(el.contentEditable==='true')return;
+  const orig=el.innerText;el.contentEditable='true';el.focus();
+  const r=document.createRange();r.selectNodeContents(el);r.collapse(false);
+  const s=window.getSelection();s.removeAllRanges();s.addRange(r);
+  async function done(){el.contentEditable='false';const v=el.innerText.trim();if(!v){el.innerText=orig;return;}try{await sdoc('main').set({[field]:v},{merge:true});showSync();}catch{el.innerText=orig;showSync(false);}el.removeEventListener('blur',done);el.removeEventListener('keydown',onKey);}
+  function onKey(e){if(e.key==='Enter'){e.preventDefault();el.blur();}if(e.key==='Escape'){el.innerText=orig;el.blur();}}
+  el.addEventListener('blur',done);el.addEventListener('keydown',onKey);
+}
+
+
+// ══ SAAT & SESLİ BİLDİRİM ═════════════════
+let clockAnnounceInterval = null;
+let clockDisplayInterval  = null;
+let clockIntervalMin = 30;
+let clockEnabled     = false;
+let clockStartTime   = "08:00";
+let clockEndTime     = "22:00";
+
+function initClock(){
+  // Ayarları yükle
+  try{
+    const s = JSON.parse(localStorage.getItem('g-clock')||'{}');
+    clockEnabled     = !!s.enabled;
+    clockIntervalMin = s.interval  || 30;
+    clockStartTime   = s.startTime || '08:00';
+    clockEndTime     = s.endTime   || '22:00';
+  }catch{}
+
+  // UI güncelle
+  if(document.getElementById('clock-enabled'))
+    document.getElementById('clock-enabled').checked = clockEnabled;
+  if(document.getElementById('clock-start'))
+    document.getElementById('clock-start').value = clockStartTime;
+  if(document.getElementById('clock-end'))
+    document.getElementById('clock-end').value = clockEndTime;
+  highlightIntervalBtn(clockIntervalMin);
+
+  // Her saniye ekranı güncelle
+  clockDisplayInterval = setInterval(updateClockDisplay, 1000);
+  updateClockDisplay();
+
+  // Duyuru başlat
+  if(clockEnabled) startClockAnnouncer();
+  updateClockStatus();
+}
+
+function updateClockDisplay(){
+  const now = new Date();
+  const hms = now.toLocaleTimeString('tr-TR',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  const hm  = now.toLocaleTimeString('tr-TR',{hour:'2-digit',minute:'2-digit'});
+  const dateStr = now.toLocaleDateString('tr-TR',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+  const hdrTimeEl = document.getElementById('clock-hdr-time');
+  const hdrNextEl = document.getElementById('clock-hdr-next');
+  const bigEl  = document.getElementById('clock-big');
+  const dateEl = document.getElementById('clock-date-big');
+  if(hdrTimeEl) hdrTimeEl.textContent = hm;
+  if(bigEl)  bigEl.textContent  = hms;
+  if(dateEl) dateEl.textContent = dateStr;
+  if(hdrNextEl) hdrNextEl.textContent = clockEnabled ? '⏰ '+getNextAnnouncement() : '';
+}
+
+function getNextAnnouncement(){
+  const now   = new Date();
+  const total = now.getHours()*60 + now.getMinutes();
+  // Bir sonraki çarpanı bul
+  let next = (Math.floor(total/clockIntervalMin)+1)*clockIntervalMin;
+  const nh = Math.floor(next/60), nm = next%60;
+  const hhmm = String(nh).padStart(2,'0')+':'+String(nm).padStart(2,'0');
+  // Bitiş saatini geçiyorsa "yok" göster
+  if(hhmm > clockEndTime) return clockStartTime+' (yarın)';
+  if(hhmm < clockStartTime) return clockStartTime;
+  return hhmm;
+}
+
+function speakTime(manual=false){
+  if(!('speechSynthesis' in window)){
+    alert('Tarayıcınız ses sentezini desteklemiyor.');
+    return;
+  }
+  const now = new Date();
+  const h = now.getHours();
+  const m = now.getMinutes();
+  const hTr = h.toString();
+  const mTr = m === 0 ? 'tam' : m + ' dakika ' + (m < 30 ? 'geçiyor' : 'geçiyor');
+  const text = `Saat ${hTr}, ${mTr}.`;
+
+  window.speechSynthesis.cancel();
+  const utt = new SpeechSynthesisUtterance(text);
+  utt.lang  = 'tr-TR';
+  utt.rate  = 0.92;
+  utt.pitch = 1;
+  utt.volume= 1;
+
+  // Türkçe ses varsa seç
+  const voices = window.speechSynthesis.getVoices();
+  const trVoice = voices.find(v=>v.lang.startsWith('tr'));
+  if(trVoice) utt.voice = trVoice;
+
+  window.speechSynthesis.speak(utt);
+
+  if(manual){
+    const st = document.getElementById('clock-status');
+    if(st){ st.textContent='🔊 "'+text+'"'; st.className='clock-status active'; }
+  }
+}
+
+function startClockAnnouncer(){
+  if(clockAnnounceInterval) clearInterval(clockAnnounceInterval);
+  // Her 15 sn'de kontrol et
+  clockAnnounceInterval = setInterval(()=>{
+    if(!clockEnabled) return;
+    const now  = new Date();
+    const hhmm = String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0');
+    // Başlangıç-bitiş aralığı kontrolü
+    if(hhmm < clockStartTime || hhmm > clockEndTime) return;
+    const totalMinutes = now.getHours()*60 + now.getMinutes();
+    const sec = now.getSeconds();
+    if(sec < 30 && totalMinutes % clockIntervalMin === 0){
+      const key = 'g_clock_notif_'+totalMinutes;
+      if(localStorage.getItem(key)) return;
+      localStorage.setItem(key,'1');
+      setTimeout(()=>localStorage.removeItem(key), 60000);
+      speakTime(false);
+    }
+  }, 15000);
+}
+
+function stopClockAnnouncer(){
+  if(clockAnnounceInterval){ clearInterval(clockAnnounceInterval); clockAnnounceInterval=null; }
+}
+
+function saveClockSettings(){
+  clockEnabled   = document.getElementById('clock-enabled').checked;
+  clockStartTime = document.getElementById('clock-start').value || '08:00';
+  clockEndTime   = document.getElementById('clock-end').value   || '22:00';
+  localStorage.setItem('g-clock', JSON.stringify({
+    enabled:clockEnabled, interval:clockIntervalMin,
+    startTime:clockStartTime, endTime:clockEndTime
+  }));
+  if(clockEnabled) startClockAnnouncer();
+  else             stopClockAnnouncer();
+  updateClockStatus();
+  updateClockDisplay();
+}
+
+function setInterval2(min, btn){
+  clockIntervalMin = min;
+  localStorage.setItem('g-clock', JSON.stringify({enabled:clockEnabled, interval:clockIntervalMin, startTime:clockStartTime, endTime:clockEndTime}));
+  highlightIntervalBtn(min);
+  if(clockEnabled) startClockAnnouncer();
+  const st = document.getElementById('clock-status');
+  if(st && clockEnabled){ st.textContent='✓ Her '+min+' dakikada bir söylenecek.'; st.className='clock-status active'; }
+}
+
+function highlightIntervalBtn(min){
+  const map = {15:0,30:1,60:2,120:3};
+  document.querySelectorAll('.ibtn').forEach((b,i)=>{
+    b.classList.toggle('on', i===map[min]);
+  });
+}
+
+function updateClockStatus(){
+  const st = document.getElementById('clock-status');
+  if(!st) return;
+  if(clockEnabled){
+    st.textContent = '✓ '+clockStartTime+' – '+clockEndTime+' arası, her '+clockIntervalMin+' dk · Sonraki: '+getNextAnnouncement();
+    st.className = 'clock-status active';
+  } else {
+    st.textContent = 'Bildirim kapalı.';
+    st.className = 'clock-status';
+  }
+}
+
+function openClock(){
+  updateClockDisplay();
+  updateClockStatus();
+  const nextEl = document.getElementById('clock-hdr-next');
+  if(nextEl) nextEl.textContent = clockEnabled ? '⏰ '+getNextAnnouncement() : '';
+  document.getElementById('clock-modal-bg').classList.remove('off');
+}
+function closeClock(){
+  document.getElementById('clock-modal-bg').classList.add('off');
+}
+
+// ══ HATIRLATICI SİSTEMİ ════════════════════
+let reminderInterval = null;
+const notifiedKey=(type,id,slot)=>`g_notif_${type}_${id}_${slot}`;
+
+function checkNotifPerm(){
+  if(!('Notification' in window)) return;
+  if(Notification.permission==='granted'){
+    document.getElementById('notif-bar').classList.add('off');
+    startReminderChecker();
+  } else if(Notification.permission==='default'){
+    document.getElementById('notif-bar').classList.remove('off');
+  } else {
+    document.getElementById('notif-bar').classList.add('off');
+  }
+}
+
+function askNotifPerm(){
+  Notification.requestPermission().then(p=>{
+    if(p==='granted'){
+      document.getElementById('notif-bar').classList.add('off');
+      startReminderChecker();
+    }
+  });
+}
+
+function sendNotif(title,body,tag){
+  if(Notification.permission!=='granted') return;
+  try{
+    const n=new Notification(title,{body,tag});
+    n.onclick=()=>{window.focus();n.close();};
+  }catch{}
+}
+
+function startReminderChecker(){
+  if(reminderInterval) clearInterval(reminderInterval);
+  checkReminders();
+  reminderInterval=setInterval(checkReminders,30000);
+}
+
+function checkReminders(){
+  const now=new Date();
+  const hhmm=`${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
+  const slotNow=now.toISOString().slice(0,16);
+  const slotPrev=new Date(now-90000).toISOString().slice(0,16);
+
+  // Görev hatırlatıcıları
+  todos.forEach(t=>{
+    if(t.done||!t.reminderAt) return;
+    if(t.reminderAt>=slotPrev && t.reminderAt<=slotNow){
+      const key=notifiedKey('todo',t.id,t.reminderAt);
+      if(localStorage.getItem(key)) return;
+      localStorage.setItem(key,'1');
+      sendNotif('Gundem: Gorev Hatirlatici',t.text,'todo_'+t.id);
+    }
+  });
+
+  // Rutin hatırlatıcıları
+  const today=todayKey();
+  routines.forEach(r=>{
+    if(!r.reminderTime||r.reminderTime!==hhmm) return;
+    const key=notifiedKey('routine',r.id,today+'_'+hhmm);
+    if(localStorage.getItem(key)) return;
+    localStorage.setItem(key,'1');
+    if((rlog[today]||[]).includes(r.id)) return;
+    sendNotif('Gundem: Rutin Hatirlatici',r.text+' — Bugün tamamlamayı unutma!','rout_'+r.id);
+  });
+}
+
+async function setRoutineReminder(id,time){
+  try{await col('routines').doc(id).update({reminderTime:time||null});showSync();}
+  catch{showSync(false);}
+}
+
+
+// ══ INIT ═══════════════════════════════════
+applyTheme();
+if(window.speechSynthesis){window.speechSynthesis.onvoiceschanged=()=>{};}
+initClock();
+</script>
+</body>
+</html>
