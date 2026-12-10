@@ -16,11 +16,20 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
 <script>
 (function(){
-  const svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="110" fill="#0f0e0c"/><rect x="20" y="20" width="472" height="472" rx="95" fill="none" stroke="#d4a843" stroke-width="12"/><line x1="155" y1="165" x2="357" y2="165" stroke="#d4a843" stroke-width="28" stroke-linecap="round"/><line x1="155" y1="256" x2="357" y2="256" stroke="#d4a843" stroke-width="28" stroke-linecap="round"/><line x1="155" y1="347" x2="280" y2="347" stroke="#d4a843" stroke-width="28" stroke-linecap="round"/><polyline points="95,250 115,275 145,230" fill="none" stroke="#d4a843" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"><defs><linearGradient id="gl-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f3d58a"/><stop offset=".55" stop-color="#d4a843"/><stop offset="1" stop-color="#a97a18"/></linearGradient></defs><rect x="8" y="8" width="496" height="496" rx="118" fill="url(#gl-g)"/><rect x="24" y="24" width="464" height="464" rx="104" fill="none" stroke="#fff" stroke-opacity=".28" stroke-width="4"/><polyline points="150,236 218,304 346,142" fill="none" stroke="#0f0e0c" stroke-width="46" stroke-linecap="round" stroke-linejoin="round"/><line x1="138" y1="372" x2="374" y2="372" stroke="#0f0e0c" stroke-width="28" stroke-linecap="round" opacity=".88"/><line x1="138" y1="428" x2="272" y2="428" stroke="#0f0e0c" stroke-width="28" stroke-linecap="round" opacity=".88"/></svg>`;
   const iconUrl='data:image/svg+xml;base64,'+btoa(unescape(encodeURIComponent(svg)));
   const manifest={name:'Gündem — Görev & Not Defteri',short_name:'Gündem',description:'Görevler, notlar ve günlük rutinler',start_url:window.location.origin+window.location.pathname.replace(/index\.html$/,''),display:'standalone',background_color:'#0f0e0c',theme_color:'#0f0e0c',lang:'tr',icons:[{src:iconUrl,sizes:'512x512',type:'image/svg+xml',purpose:'any maskable'}]};
   document.getElementById('pwa-manifest').href=URL.createObjectURL(new Blob([JSON.stringify(manifest)],{type:'application/json'}));
   document.getElementById('apple-icon').href=iconUrl;
+  const fav=document.createElement('link');fav.rel='icon';fav.type='image/svg+xml';fav.href=iconUrl;document.head.appendChild(fav);
+  const im=new Image();
+  im.onload=()=>{try{
+    const out={};[192,512].forEach(s=>{const cv=document.createElement('canvas');cv.width=cv.height=s;cv.getContext('2d').drawImage(im,0,0,s,s);out[s]=cv.toDataURL('image/png');});
+    document.getElementById('apple-icon').href=out[192];
+    manifest.icons=[{src:out[192],sizes:'192x192',type:'image/png',purpose:'any'},{src:out[512],sizes:'512x512',type:'image/png',purpose:'any'}];
+    document.getElementById('pwa-manifest').href=URL.createObjectURL(new Blob([JSON.stringify(manifest)],{type:'application/json'}));
+  }catch(e){}};
+  im.src=iconUrl;
   if('serviceWorker' in navigator){
     // SW: sadece PWA kurulum desteği için — fetch müdahalesi yok (404 sorununu önler)
     const sw=`
@@ -327,9 +336,17 @@ body.light .rem-inp{color-scheme:light;}
 .clock-status.active{color:var(--ok2);}
 #clock-hdr{font-family:'Playfair Display',serif;font-size:1rem;font-weight:700;color:var(--acc);cursor:pointer;padding:4px 8px;border-radius:6px;transition:background .15s;letter-spacing:.5px;}
 #clock-hdr:hover{background:rgba(212,168,67,.1);}
+
+/* LOGO */
+.logo{width:64px;height:64px;display:block;margin:0 auto 14px;filter:drop-shadow(0 6px 18px rgba(212,168,67,.35));}
+.logo.lg{width:76px;height:76px;margin-bottom:12px;}
+.logo.ov{width:84px;height:84px;margin-bottom:22px;animation:logoPulse 2s ease-in-out infinite;}
+@keyframes logoPulse{0%,100%{transform:scale(1);filter:drop-shadow(0 6px 18px rgba(212,168,67,.3))}50%{transform:scale(1.06);filter:drop-shadow(0 8px 26px rgba(212,168,67,.55))}}
+header .logo{animation:fadeIn .5s ease;}
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="gl-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f3d58a"/><stop offset=".55" stop-color="#d4a843"/><stop offset="1" stop-color="#a97a18"/></linearGradient><symbol id="g-logo" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="118" fill="url(#gl-g)"/><rect x="24" y="24" width="464" height="464" rx="104" fill="none" stroke="#fff" stroke-opacity=".28" stroke-width="4"/><polyline points="150,236 218,304 346,142" fill="none" stroke="#0f0e0c" stroke-width="46" stroke-linecap="round" stroke-linejoin="round"/><line x1="138" y1="372" x2="374" y2="372" stroke="#0f0e0c" stroke-width="28" stroke-linecap="round" opacity=".88"/><line x1="138" y1="428" x2="272" y2="428" stroke="#0f0e0c" stroke-width="28" stroke-linecap="round" opacity=".88"/></symbol></defs></svg>
 
 <!-- CLOCK MODAL -->
 <div class="clock-modal-bg off" id="clock-modal-bg" onclick="if(event.target===this)closeClock()">
@@ -380,12 +397,13 @@ body.light .rem-inp{color-scheme:light;}
   </div>
 </div>
 
-<div id="ov"><div class="spinner"></div><div class="ov-txt">Yükleniyor...</div></div>
+<div id="ov"><svg class="logo ov" aria-label="Gündem logosu"><use href="#g-logo"/></svg><div class="spinner"></div><div class="ov-txt">Yükleniyor...</div></div>
 <div id="sync">✓ Kaydedildi</div>
 
 <!-- AUTH -->
 <div id="auth-screen" class="off">
   <div class="auth-box">
+    <svg class="logo lg" aria-label="Gündem logosu"><use href="#g-logo"/></svg>
     <div class="auth-logo">Gündem</div>
     <div class="auth-rule"></div>
     <div class="auth-tabs">
@@ -495,6 +513,7 @@ body.light .rem-inp{color-scheme:light;}
     <div class="h-left"><button class="icon-btn" id="settings-btn" onclick="openMod()" title="Ayarlar">⚙</button></div>
     <button class="icon-btn" id="theme-btn" onclick="toggleTheme()" title="Tema">🌙</button>
     <div style="position:absolute;top:0;right:52px;"><span id="clock-hdr" onclick="openClock()" title="Saat ayarları" style="display:inline-flex;flex-direction:column;align-items:center;line-height:1.2;"><span id="clock-hdr-time" style="font-size:1rem">00:00</span><span id="clock-hdr-next" style="font-size:.6rem;color:var(--txm);letter-spacing:.2px"></span></span></div>
+    <svg class="logo " aria-label="Gündem logosu"><use href="#g-logo"/></svg>
     <h1 id="ttl" ondblclick="editHdr(this,'title')" title="Çift tıkla: düzenle">Gündem</h1>
     <p  id="sub" ondblclick="editHdr(this,'subtitle')" title="Çift tıkla: düzenle">Görevlerin ve notların tek yerde</p>
     <div class="divider"></div>
